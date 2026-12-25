@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>亡靈列車：如月終電 | KISARAGI EXPRESS</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- 3D WebGL 遊戲主畫布 -->
+  <canvas id="glCanvas"></canvas>
+
+  <!-- 恐怖視覺濾鏡疊層（暗角、血脈搏、理智扭曲、底片雜訊、掃描線） -->
+  <div id="fx-vignette"></div>
+  <div id="fx-blood"></div>
+  <div id="fx-sanity"></div>
+  <div id="fx-scanlines"></div>
+  <canvas id="fx-grain"></canvas>
+
+  <!-- 獵奇跳嚇疊層 -->
+  <div id="jumpscare-layer" class="hidden">
+    <canvas id="jumpscare-canvas"></canvas>
+    <div id="jumpscare-flash"></div>
+  </div>
+
+  <!-- 遊戲內 HUD -->
+  <div id="hud" class="hidden">
+    <!-- 左上：車廂進度 LED 顯示器 -->
+    <div id="hud-train-bar">
+      <div class="led-header">
+        <span class="led-dot"></span>
+        <span id="hud-car-code">１２号車</span>
+        <span class="led-sep">|</span>
+        <span id="hud-car-name">始發・如月終電</span>
+      </div>
+      <div id="car-dots">
+        <span class="car-pip active" data-car="12">12</span>
+        <span class="car-pip" data-car="11">11</span>
+        <span class="car-pip" data-car="10">10</span>
+        <span class="car-pip" data-car="9">9</span>
+        <span class="car-pip" data-car="8">8</span>
+        <span class="car-pip" data-car="7">7</span>
+        <span class="car-pip" data-car="6">6</span>
+        <span class="car-pip" data-car="5">5</span>
+        <span class="car-pip" data-car="4">4</span>
+        <span class="car-pip" data-car="3">3</span>
+        <span class="car-pip" data-car="2">2</span>
+        <span class="car-pip head" data-car="1">1</span>
+      </div>
+      <div id="hud-objective">目標：穿越車廂，前往 1 號車駕駛室拉下緊急煞車</div>
+    </div>
+
+    <!-- 右上：潛行/警戒狀態與手電筒 -->
+    <div id="hud-status-right">
+      <div class="status-top-row">
+        <div id="stealth-badge" class="state-normal">
+          <span id="stealth-eye">◉</span>
+          <span id="stealth-text">站立</span>
+        </div>
+        <button id="btn-hud-home" class="hud-top-btn" title="回到首頁 (H)">首頁</button>
+        <button id="btn-hud-pause" class="hud-pause-btn" title="暫停 (ESC)">⏸</button>
+      </div>
+      <div id="ward-row">
+        <span class="meter-label">鎮魂御守</span>
+        <div id="ward-icons">
+          <span class="ward-seal">符</span>
+          <span class="ward-seal">符</span>
+          <span class="ward-seal">符</span>
+        </div>
+      </div>
+      <div class="meter-row">
+        <span class="meter-label">電筒 [右鍵]</span>
+        <div class="meter-track"><div id="bar-battery" class="meter-fill battery"></div></div>
+        <span id="flashlight-state" class="mini-tag on">開</span>
+      </div>
+      <div class="meter-row">
+        <span class="meter-label">理智</span>
+        <div class="meter-track"><div id="bar-sanity" class="meter-fill sanity"></div></div>
+      </div>
+      <div class="meter-row">
+        <span class="meter-label">體力</span>
+        <div class="meter-track"><div id="bar-stamina" class="meter-fill stamina"></div></div>
+      </div>
+      <div class="meter-row">
+        <span class="meter-label">噪音</span>
+        <div class="meter-track"><div id="bar-noise" class="meter-fill noise"></div></div>
+      </div>
+    </div>
+
+    <!-- 中央準心與互動提示 -->
+    <div id="crosshair">
+      <div class="ch-dot"></div>
+    </div>
+    <div id="interact-prompt" class="hidden">
+      <span class="key-cap">左鍵 / E</span>
+      <span id="interact-text">開啟連結門</span>
+    </div>
+
+    <!-- 詭異字幕 / 生存警告 -->
+    <div id="subtitle-box" class="hidden">
+      <div id="subtitle-jp"></div>
+      <div id="subtitle-zh"></div>
+    </div>
+
+    <!-- 底部中央：超直覺發光快捷鍵欄（電腦版一眼就看懂，狀態即時亮燈！） -->
+    <div id="controls-hint">
+      <div class="key-pill" id="pill-move"><kbd>WASD</kbd><span>移動</span></div>
+      <div class="key-pill" id="pill-sprint"><kbd>Shift</kbd><span>衝刺</span></div>
+      <div class="key-pill" id="pill-crouch"><kbd>空白鍵</kbd><span>蹲下</span></div>
+      <div class="key-pill" id="pill-rack"><kbd>Q</kbd><span>爬欄杆</span></div>
+      <div class="key-pill active" id="pill-flash"><kbd>右鍵</kbd><span>電筒</span></div>
+    </div>
+
+    <!-- 手機／平板觸控操作層（觸控裝置自動顯示，可推到底自動衝刺） -->
+    <div id="mobile-controls" class="hidden">
+      <div id="touch-joy-zone">
+        <div id="touch-joy-base">
+          <div id="touch-joy-knob"></div>
+        </div>
+        <div class="joy-hint">推動行走・推到底衝刺</div>
+      </div>
+      <div id="touch-actions">
+        <button id="btn-mob-interact" class="mob-btn interact hidden">互動</button>
+        <div class="mob-btn-row">
+          <button id="btn-mob-rack" class="mob-btn">欄杆</button>
+          <button id="btn-mob-crouch" class="mob-btn">蹲下</button>
+          <button id="btn-mob-flash" class="mob-btn active">電筒</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 倖存者筆記 / 車內禁忌視窗 -->
+  <div id="memo-modal" class="overlay hidden">
+    <div class="memo-paper">
+      <div class="memo-stamp">車内禁忌</div>
+      <h3 id="memo-title">沾血的乘車備忘</h3>
+      <div id="memo-body"></div>
+      <button id="btn-close-memo" class="horror-btn">收起紙條 [E / 空白鍵]</button>
+    </div>
+  </div>
+
+  <!-- 前衛詭異電影級標題畫面（全螢幕留白突出 Nano Banana 3 主視覺） -->
+  <div id="title-screen" class="overlay avant-title">
+    <div class="title-bg-pattern"></div>
+    <div class="avant-glitch-bar"></div>
+
+    <!-- 最左側：直書血紅日系怪談時刻條 -->
+    <div class="avant-vertical-rail">深夜〇時四十四分・十二両編成・如月行・下車厳禁</div>
+
+    <!-- 左側主視覺排版區（刻意避開畫面中央的畸形鬼影！） -->
+    <div class="avant-left-stage">
+      <div class="avant-telemetry">
+        <span class="rec-dot"></span>
+        <span>REC 00:44:04</span>
+        <span class="tel-sep">//</span>
+        <span>KISARAGI EXPRESS</span>
+        <span class="tel-sep">//</span>
+        <span class="tel-alert">SIGNAL LOST</span>
+      </div>
+
+      <h1 class="avant-logo" data-text="亡靈列車">
+        <span class="blood-char">亡</span>靈列<span class="blood-char">車</span>
+      </h1>
+      <div class="avant-sub-jp">KISARAGI NIGHTMARE &nbsp;—&nbsp; 十二両編成・終点不明</div>
+
+      <div class="avant-hairline"></div>
+
+      <p class="avant-lore">
+        你在末班車最後一節車廂醒來。<br />
+        車廂裡擠滿手腳畸形、斷頸微笑的「乘客」。<br />
+        穿過十二節車廂，活著拉下 1 號車駕駛室的緊急煞車。
+      </p>
+
+      <div class="avant-actions">
+        <button id="btn-start" class="avant-btn primary">
+          <span class="btn-idx">01</span>
+          <span class="btn-label">踏入 12 號車廂（開始遊戲）</span>
+          <span class="btn-arrow">→</span>
+        </button>
+        <div class="avant-sub-btns">
+          <button id="btn-bestiary" class="avant-btn secondary">
+            <span class="btn-idx">02</span>
+            <span class="btn-label">妖魔圖鑑（12 種）</span>
+          </button>
+          <button id="btn-test-pa" class="avant-btn ghost">
+            <span class="btn-idx">03</span>
+            <span class="btn-label">🔊 試聽列車廣播</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="avant-options">
+        <label class="opt-toggle">
+          <input type="checkbox" id="opt-audio" checked />
+          <span>恐怖音效＋女聲廣播</span>
+        </label>
+        <label class="opt-toggle">
+          <input type="checkbox" id="opt-touch" />
+          <span>手機觸控搖桿</span>
+        </label>
+        <label class="opt-slider">
+          <span>靈敏度</span>
+          <input type="range" id="opt-sens" min="0.4" max="2.5" step="0.1" value="1.0" />
+        </label>
+      </div>
+    </div>
+
+    <!-- 右下角：極簡生存禁忌卡（不遮擋中央畫面） -->
+    <div class="avant-corner-notes">
+      <div class="corner-head">SURVIVAL PROTOCOL // 乘車禁忌</div>
+      <div class="corner-line"><kbd>WASD</kbd> 移動（靠近車門自動滑開）</div>
+      <div class="corner-line"><kbd>Q</kbd> 爬上頂部置物欄杆躲避地面妖魔</div>
+      <div class="corner-line"><kbd>空白鍵</kbd> 蹲下　<kbd>右鍵</kbd> 電筒　<kbd>Shift</kbd> 衝刺</div>
+      <div class="corner-line"><kbd>H</kbd> 隨時回首頁　｜　隨身攜帶 <b>鎮魂御守 × 3</b></div>
+    </div>
+  </div>
+
+  <!-- 妖魔圖鑑視窗（首頁怪談檔案簿） -->
+  <div id="bestiary-modal" class="overlay hidden">
+    <div class="bestiary-shell">
+      <div class="bestiary-header">
+        <div>
+          <div class="bestiary-jp">如月鉄道・異常乗客記録簿</div>
+          <h2>亡靈列車・妖魔圖鑑</h2>
+        </div>
+        <div class="bestiary-head-right">
+          <span class="bestiary-stamp">極秘忌諱</span>
+          <button id="btn-close-bestiary" class="horror-btn">返回首頁 [ESC]</button>
+        </div>
+      </div>
+      <div class="bestiary-body">
+        <div id="bestiary-grid" class="bestiary-grid"></div>
+        <div id="bestiary-detail" class="bestiary-detail">
+          <div class="detail-portrait-wrap">
+            <canvas id="detail-portrait" width="420" height="420"></canvas>
+            <div class="detail-portrait-tools">
+              <button id="btn-toggle-expr" class="horror-btn mini-btn">切換狂暴表情</button>
+              <button id="btn-play-sfx" class="horror-btn mini-btn">試聽詭異音效</button>
+            </div>
+          </div>
+          <div class="detail-info">
+            <div class="detail-meta">
+              <span id="detail-car" class="detail-car-tag">12 號車</span>
+              <span id="detail-danger" class="detail-danger">危險度：★★☆☆☆</span>
+            </div>
+            <h3 id="detail-name">吊革の首</h3>
+            <div id="detail-jp" class="detail-jp-name">つりかわのくび</div>
+            <p id="detail-lore" class="detail-lore"></p>
+            <div class="detail-rule-box">
+              <div class="detail-rule-title">求生禁忌與應對</div>
+              <p id="detail-tip"></p>
+            </div>
+            <div id="detail-rack-tip" class="detail-rack-badge"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 暫停畫面 -->
+  <div id="pause-screen" class="overlay hidden">
+    <div class="panel-box">
+      <h2>列車暫停</h2>
+      <p id="pause-car-info">目前位置：8 號車</p>
+      <div class="pause-btns">
+        <button id="btn-resume" class="horror-btn primary">繼續前行</button>
+        <button id="btn-retry-car-pause" class="horror-btn">重置本節車廂</button>
+        <button id="btn-restart-pause" class="horror-btn danger">從 12 號車重新開始</button>
+        <button id="btn-home-pause" class="horror-btn">回到首頁（看妖魔圖鑑）</button>
+      </div>
+      <div class="pause-controls">
+        <p><b>WASD / 方向鍵</b>：移動　｜　<b>滑鼠</b>：環顧四周</p>
+        <p><b>Q</b>：爬上 / 離開兩側【置物欄杆】（高處爬行躲避地面妖魔！）</p>
+        <p><b>空白鍵</b>：切換蹲下（在高處時按空白鍵可直接跳回地面）</p>
+        <p><b>滑鼠右鍵（或 F）</b>：手電筒　｜　<b>左鍵 / E</b>：開門互動　｜　<b>Shift</b>：衝刺</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 死亡畫面 -->
+  <div id="death-screen" class="overlay hidden">
+    <div class="panel-box death-box">
+      <div class="death-kanji">終 焉</div>
+      <h2 id="death-title">你成了這班列車的新乘客</h2>
+      <p id="death-reason">被裂口女察覺了手電筒的光線。</p>
+      <div id="death-tip" class="death-tip">生還提示：聽到剪刀摩擦聲時，立刻按 F 關閉手電筒並按 C 蹲入座椅凹槽。</div>
+      <div class="pause-btns">
+        <button id="btn-retry-car" class="horror-btn primary">從本節車廂重試</button>
+        <button id="btn-restart-all" class="horror-btn danger">從 12 號車尾重來</button>
+        <button id="btn-home-death" class="horror-btn">回到首頁（妖魔圖鑑）</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 勝利結局畫面 -->
+  <div id="victory-screen" class="overlay hidden">
+    <div class="panel-box victory-box">
+      <div class="victory-tag">生還確認・黎明脱出</div>
+      <h2>你成功停下了亡靈列車</h2>
+      <p class="victory-desc">
+        刺耳的煞車火花劃破無盡的黑夜。當濃霧散去，車廂裡所有的妖魔鬼怪瞬間化作灰燼。<br />
+        你推開扭曲的駕駛室門，踏上微亮的晨曦月台——身後的軌道上，空無一物。
+      </p>
+      <div id="victory-stats" class="stats-grid"></div>
+      <div class="pause-btns">
+        <button id="btn-play-again" class="horror-btn primary">再次挑戰末班列車</button>
+        <button id="btn-home-victory" class="horror-btn">回到首頁</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 腳本載入（無需建置工具，支援直接開啟或本地伺服器） -->
+  <script src="js/math.js"></script>
+  <script src="js/textures.js"></script>
+  <script src="js/webgl.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/train.js"></script>
+  <script src="js/monsters.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
